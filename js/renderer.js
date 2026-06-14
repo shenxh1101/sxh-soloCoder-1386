@@ -336,7 +336,7 @@ class Renderer {
         }
     }
 
-    render(scene) {
+    render(scene, worldMatrix = null) {
         this.clear();
 
         if (scene.grid) {
@@ -350,7 +350,10 @@ class Renderer {
         }
 
         for (const mesh of scene.meshes) {
-            this.drawMesh(mesh.geometry, mesh.matrix, mesh.options);
+            const matrix = worldMatrix
+                ? worldMatrix.clone().multiply(mesh.matrix)
+                : mesh.matrix;
+            this.drawMesh(mesh.geometry, matrix, mesh.options);
         }
     }
 }

@@ -435,12 +435,7 @@ class App {
     }
 
     render() {
-        for (const mesh of this.scene.meshes) {
-            const worldMatrix = this.modelMatrix.clone().multiply(mesh.matrix);
-            mesh.geometry.computeTransformedVertices(worldMatrix);
-        }
-
-        this.renderer.render(this.scene);
+        this.renderer.render(this.scene, this.modelMatrix);
 
         if (this._matrixDirty) {
             this._matrixDirty = false;
