@@ -134,12 +134,185 @@ class UIController {
                 const preset = btn.dataset.preset;
                 this.app.loadStepPreset(preset);
                 this.showToast(`加载演示预设: ${btn.textContent}`);
+                setTimeout(() => this.updateTimelineSteps(), 50);
             });
         });
 
         document.getElementById('btn-add-step').addEventListener('click', () => {
             this.app.addCurrentAsStep();
             this.showToast('已添加当前变换为步骤');
+            setTimeout(() => this.updateTimelineSteps(), 50);
+        });
+
+        this.initTimelineDrag();
+        setTimeout(() => this.updateTimelineSteps(), 100);
+
+        this.initCompareMode();
+    }
+
+    initCompareMode() {
+        const toggle = document.getElementById('compare-mode-toggle');
+        toggle.addEventListener('change', (e) => {
+            const enabled = e.target.checked;
+            document.getElementById('compare-panel').style.display = enabled ? 'block' : 'none';
+            this.app.setCompareMode(enabled);
+        });
+    }
+
+    updateComparePanel(data) {
+        const panel = document.getElementById('compare-panel');
+        if (!data) {
+            panel.innerHTML = '<div style="color: var(--text-muted); text-align: center; padding: 20px;">请先加载演示预设并选择步骤</div>';
+            return;
+        }
+
+        this.updateCompareMatrix('compare-matrix-prev', data.prevMatrix);
+        this.updateCompareMatrix('compare-matrix-curr', data.currMatrix);
+        this.updateCompareDiffMatrix('compare-matrix-diff', data.diffMatrix);
+
+        const vertexContainer = document.getElementById('vertex-compare');
+        let html = `
+            <div class="vertex-compare-row header">
+                <span class="vertex-idx">#</span>
+                <span>上一步 (x,y,z)</span>
+                <span>当前步 (x,y,z)</span>
+                <span style="text-align: right;">Δ</span>
+            </div>
+        `;
+        for (const v of data.vertexDiffs) {
+            const diffClass = v.changed ? 'changed' : 'unchanged';
+            const diffText = v.changed 
+                ? `(${v.diff.x >= 0 ? '+' : ''}${v.diff.x.toFixed(2)}, ${v.diff.y >= 0 ? '+' : ''}${v.diff.y.toFixed(2)}, ${v.diff.z >= 0 ? '+' : ''}${v.diff.z.toFixed(2)})`
+                : '—';
+            html += `
+                <div class="vertex-compare-row">
+                    <span class="vertex-idx">${v.index}</span>
+                    <span class="vertex-prev">(${v.prev.x.toFixed(2)}, ${v.prev.y.toFixed(2)}, ${v.prev.z.toFixed(2)})</span>
+                    <span class="vertex-curr">(${v.curr.x.toFixed(2)}, ${v.curr.y.toFixed(2)}, ${v.curr.z.toFixed(2)})</span>
+                    <span class="vertex-diff ${diffClass}">${diffText}</span>
+                </div>
+            `;
+        }
+        vertexContainer.innerHTML = html;
+    }
+
+    updateCompareMatrix(containerId, matrix) {
+        const container = document.getElementById(containerId);
+        let html = '';
+        for (let row = 0; row < 4; row++) {
+            for (let col = 0; col < 4; col++) {
+                const value = matrix.elements[row + col * 4];
+                html += `<div>${value.toFixed(2)}</div>`;
+            }
+        }
+        container.innerHTML = html;
+    }
+
+    updateCompareDiffMatrix(containerId, matrix) {
+        const container = document.getElementById(containerId);
+        let html = '';
+        for (let row = 0; row < 4; row++) {
+            for (let col = 0; col < 4; col++) {
+                const value = matrix.elements[row + col * 4];
+                let className = 'diff-zero';
+                if (Math.abs(value) > 0.001) {
+                    className = value > 0 ? 'diff-positive' : 'diff-negative';
+                }
+                const sign = value > 0.001 ? '+' : '';
+                html += `<div class="${className}">${sign}${value.toFixed(2)}</div>`;
+            }
+        }
+        container.innerHTML = html;
+    }
+
+    initTimelineDrag() {
+        const track = document.getElementById('timeline-track');
+        const thumb = document.getElementById('timeline-thumb');
+        let isDragging = false;
+
+        const getStepFromPosition = (clientX) => {
+            const rect = track.getBoundingClientRect();
+            const x = Math.max(0, Math.min(clientX - rect.left, rect.width));
+            const ratio = x / rect.width;
+            const totalSteps = this.app.stepDemo.getStepCount();
+            if (totalSteps <= 0) return -1;
+            const step = Math.round(ratio * (totalSteps - 1));
+            return step - 1;
+        };
+
+        const updateFromDrag = (clientX) => {
+            const stepIndex = getStepFromPosition(clientX);
+            if (stepIndex >= -1 && stepIndex < this.app.stepDemo.getStepCount()) {
+                this.app.stepDemo.goToStep(stepIndex);
+            }
+        };
+
+        track.addEventListener('mousedown', (e) => {
+            if (e.target === thumb) {
+                isDragging = true;
+                thumb.classList.add('dragging');
+            } else {
+                updateFromDrag(e.clientX);
+            }
+            this.isPlaying = false;
+            this.updatePlayButton();
+            this.stopAutoPlay();
+        });
+
+        document.addEventListener('mousemove', (e) => {
+            if (isDragging) {
+                updateFromDrag(e.clientX);
+            }
+        });
+
+        document.addEventListener('mouseup', () => {
+            if (isDragging) {
+                isDragging = false;
+                thumb.classList.remove('dragging');
+            }
+        });
+    }
+
+    updateTimelineSteps() {
+        const totalSteps = this.app.stepDemo.getStepCount();
+        const container = document.getElementById('timeline-steps');
+        container.innerHTML = '';
+
+        for (let i = 0; i < totalSteps; i++) {
+            const dot = document.createElement('div');
+            dot.className = 'timeline-step-dot';
+            dot.dataset.step = i + 1;
+            dot.addEventListener('click', () => {
+                this.app.stepDemo.goToStep(i);
+                this.isPlaying = false;
+                this.updatePlayButton();
+                this.stopAutoPlay();
+            });
+            container.appendChild(dot);
+        }
+
+        this.updateTimelineProgress();
+    }
+
+    updateTimelineProgress() {
+        const currentStep = this.app.stepDemo.currentStep;
+        const totalSteps = this.app.stepDemo.getStepCount();
+        const progress = document.getElementById('timeline-progress');
+        const thumb = document.getElementById('timeline-thumb');
+        const dots = document.querySelectorAll('.timeline-step-dot');
+
+        let percent = 0;
+        if (totalSteps > 0) {
+            percent = ((currentStep + 1) / totalSteps) * 100;
+        }
+        percent = Math.max(0, Math.min(100, percent));
+
+        progress.style.width = percent + '%';
+        thumb.style.left = percent + '%';
+
+        dots.forEach((dot, i) => {
+            dot.classList.toggle('completed', i <= currentStep);
+            dot.classList.toggle('current', i === currentStep);
         });
     }
 
@@ -193,32 +366,27 @@ class UIController {
         document.getElementById('btn-step-start').disabled = stepData.step < 0;
         document.getElementById('btn-step-next').disabled = stepData.step >= stepData.total - 1;
         document.getElementById('btn-step-end').disabled = stepData.step >= stepData.total - 1;
+
+        this.updateTimelineProgress();
     }
 
     initCameraControls() {
         document.querySelectorAll('.toggle-btn').forEach(btn => {
             btn.addEventListener('click', () => {
                 const projection = btn.dataset.projection;
-                document.querySelectorAll('.toggle-btn').forEach(b => b.classList.remove('active'));
-                btn.classList.add('active');
-                
                 this.app.setProjection(projection);
-                document.getElementById('projection-badge').textContent = 
-                    projection === 'perspective' ? '透视投影' : '正交投影';
             });
         });
 
         const fovSlider = document.getElementById('fov-slider');
         fovSlider.addEventListener('input', () => {
             const fov = parseInt(fovSlider.value);
-            document.getElementById('fov-value').textContent = fov + '°';
             this.app.setFOV(fov);
         });
 
         const distanceSlider = document.getElementById('distance-slider');
         distanceSlider.addEventListener('input', () => {
             const dist = parseFloat(distanceSlider.value);
-            document.getElementById('distance-value').textContent = dist.toFixed(1);
             this.app.setCameraDistance(dist);
         });
 

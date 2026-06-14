@@ -222,11 +222,44 @@
                             </svg>
                         </button>
                     </div>
+                    <div class="step-timeline" id="step-timeline">
+                        <div class="timeline-track" id="timeline-track">
+                            <div class="timeline-progress" id="timeline-progress"></div>
+                            <div class="timeline-thumb" id="timeline-thumb"></div>
+                        </div>
+                        <div class="timeline-steps" id="timeline-steps"></div>
+                    </div>
                     <div class="step-progress">
                         <span id="step-current">0</span> / <span id="step-total">0</span> 步
                     </div>
                     <div class="step-description" id="step-description">
                         点击"添加步骤"开始构建复合变换
+                    </div>
+                    <div class="compare-toggle-row">
+                        <label class="toggle-switch">
+                            <input type="checkbox" id="compare-mode-toggle">
+                            <span class="toggle-slider"></span>
+                        </label>
+                        <span class="compare-label">对比学习模式</span>
+                    </div>
+                    <div class="compare-panel" id="compare-panel" style="display: none;">
+                        <h4>矩阵变化量</h4>
+                        <div class="matrix-compare">
+                            <div class="matrix-compare-col">
+                                <div class="compare-header">上一步</div>
+                                <div class="compare-matrix" id="compare-matrix-prev"></div>
+                            </div>
+                            <div class="matrix-compare-col">
+                                <div class="compare-header">当前步</div>
+                                <div class="compare-matrix" id="compare-matrix-curr"></div>
+                            </div>
+                            <div class="matrix-compare-col">
+                                <div class="compare-header">变化量 Δ</div>
+                                <div class="compare-matrix" id="compare-matrix-diff"></div>
+                            </div>
+                        </div>
+                        <h4>顶点坐标变化 (前5个)</h4>
+                        <div class="vertex-compare" id="vertex-compare"></div>
                     </div>
                     <div class="preset-demos">
                         <h4>演示预设</h4>
@@ -272,6 +305,10 @@
                         相机控制
                     </h2>
                     <div class="camera-controls">
+                        <div class="current-view-indicator">
+                            <span class="view-label">当前视角</span>
+                            <span class="view-value" id="current-view-badge">等轴视角</span>
+                        </div>
                         <div class="control-row">
                             <label>投影模式</label>
                             <div class="toggle-group">

@@ -17,6 +17,20 @@ class App {
         this.cameraTarget = new Vector3(0, 0, 0);
         this.cameraPanX = 0;
         this.cameraPanY = 0;
+        this.currentViewName = '等轴视角';
+        this.viewPresetAngles = {
+            front: { x: 0, y: 0 },
+            side: { x: Math.PI / 2, y: 0 },
+            top: { x: 0, y: Math.PI / 2 - 0.01 },
+            iso: { x: Math.PI / 4, y: Math.PI / 6 }
+        };
+        this.viewPresetNames = {
+            front: '正视视角',
+            side: '侧视视角',
+            top: '俯视视角',
+            iso: '等轴视角'
+        };
+        this.compareMode = false;
 
         this._matrixDirty = true;
         this._animationId = null;
@@ -47,11 +61,13 @@ class App {
                 this.ui.updateStepUI(data);
                 this.updateMatrixInputs();
                 this.updateVertexDisplay();
+                this.updateCompareDisplay();
             }
         };
 
         window.addEventListener('resize', () => this.resizeCanvas());
 
+        this.updateViewBadge();
         this.updateUI();
         this.startAnimation();
     }
@@ -111,6 +127,7 @@ class App {
         this.cameraAngleY += dy * 0.01;
         this.cameraAngleY = MathUtils.clamp(this.cameraAngleY, -Math.PI / 2 + 0.1, Math.PI / 2 - 0.1);
         this.updateCameraPosition();
+        this.updateViewBadge();
     }
 
     panCamera(dx, dy) {
@@ -140,37 +157,64 @@ class App {
 
     setCameraDistance(distance) {
         this.cameraDistance = distance;
+        document.getElementById('distance-slider').value = distance;
+        document.getElementById('distance-value').textContent = distance.toFixed(1);
         this.updateCameraPosition();
     }
 
     setFOV(fov) {
         this.renderer.setFOV(fov);
+        document.getElementById('fov-slider').value = fov;
+        document.getElementById('fov-value').textContent = fov + '°';
     }
 
     setProjection(type) {
         this.renderer.setOrthographic(type === 'orthographic');
+        document.querySelectorAll('.toggle-btn').forEach(b => {
+            b.classList.toggle('active', b.dataset.projection === type);
+        });
+        document.getElementById('projection-badge').textContent =
+            type === 'orthographic' ? '正交投影' : '透视投影';
+    }
+
+    detectViewPreset() {
+        const tolerance = 0.02;
+        for (const [name, angles] of Object.entries(this.viewPresetAngles)) {
+            const dx = Math.abs(this.normalizeAngle(this.cameraAngleX) - this.normalizeAngle(angles.x));
+            const dy = Math.abs(this.normalizeAngle(this.cameraAngleY) - this.normalizeAngle(angles.y));
+            if (dx < tolerance && dy < tolerance) {
+                this.currentViewName = this.viewPresetNames[name];
+                return name;
+            }
+        }
+        this.currentViewName = '自由视角';
+        return 'free';
+    }
+
+    normalizeAngle(angle) {
+        let normalized = angle % (Math.PI * 2);
+        if (normalized > Math.PI) normalized -= Math.PI * 2;
+        if (normalized < -Math.PI) normalized += Math.PI * 2;
+        return Math.abs(normalized);
+    }
+
+    updateViewBadge() {
+        const preset = this.detectViewPreset();
+        document.getElementById('current-view-badge').textContent = this.currentViewName;
+        document.querySelectorAll('.view-preset-btn').forEach(btn => {
+            btn.classList.toggle('active', btn.dataset.view === preset);
+        });
     }
 
     setViewPreset(view) {
-        switch (view) {
-            case 'front':
-                this.cameraAngleX = 0;
-                this.cameraAngleY = 0;
-                break;
-            case 'side':
-                this.cameraAngleX = Math.PI / 2;
-                this.cameraAngleY = 0;
-                break;
-            case 'top':
-                this.cameraAngleX = 0;
-                this.cameraAngleY = Math.PI / 2 - 0.01;
-                break;
-            case 'iso':
-                this.cameraAngleX = Math.PI / 4;
-                this.cameraAngleY = Math.PI / 6;
-                break;
+        const angles = this.viewPresetAngles[view];
+        if (angles) {
+            this.cameraAngleX = angles.x;
+            this.cameraAngleY = angles.y;
+            this.currentViewName = this.viewPresetNames[view];
         }
         this.updateCameraPosition();
+        this.updateViewBadge();
     }
 
     setMatrixElement(row, col, value) {
@@ -272,6 +316,7 @@ class App {
         this.stepDemo.loadPreset(preset);
         this.stepDemo.start();
         this.updateUI();
+        setTimeout(() => this.ui.updateTimelineSteps(), 50);
     }
 
     addCurrentAsStep() {
@@ -281,6 +326,7 @@ class App {
         
         this.stepDemo.addMatrixStep(transformMatrix, `步骤 ${this.stepDemo.getStepCount() + 1}`);
         this.stepDemo.goToEnd();
+        setTimeout(() => this.ui.updateTimelineSteps(), 50);
         this.ui.showToast('已添加步骤');
     }
 
@@ -324,7 +370,8 @@ class App {
                 panY: this.cameraPanY,
                 fov: MathUtils.radToDeg(this.renderer.camera.fov),
                 orthographic: this.renderer.camera.orthographic,
-                orthoSize: this.renderer.camera.orthoSize
+                orthoSize: this.renderer.camera.orthoSize,
+                viewName: this.currentViewName
             },
             timestamp: new Date().toISOString()
         };
@@ -364,12 +411,13 @@ class App {
                     this._matrixDirty = true;
                     
                     if (data.camera) {
+                        if (data.camera.viewName !== undefined) {
+                            this.currentViewName = data.camera.viewName;
+                        }
                         if (data.camera.angleX !== undefined) this.cameraAngleX = data.camera.angleX;
                         if (data.camera.angleY !== undefined) this.cameraAngleY = data.camera.angleY;
                         if (data.camera.distance !== undefined) {
-                            this.cameraDistance = data.camera.distance;
-                            document.getElementById('distance-slider').value = this.cameraDistance;
-                            document.getElementById('distance-value').textContent = this.cameraDistance.toFixed(1);
+                            this.setCameraDistance(data.camera.distance);
                         }
                         if (data.camera.target) this.cameraTarget.fromArray(data.camera.target);
                         if (data.camera.panX !== undefined) this.cameraPanX = data.camera.panX;
@@ -377,26 +425,17 @@ class App {
                         if (data.camera.fov !== undefined) {
                             const fovDeg = data.camera.fov;
                             this.setFOV(fovDeg);
-                            document.getElementById('fov-slider').value = fovDeg;
-                            document.getElementById('fov-value').textContent = fovDeg + '°';
                         }
                         if (data.camera.orthographic !== undefined) {
                             const isOrtho = data.camera.orthographic;
                             this.setProjection(isOrtho ? 'orthographic' : 'perspective');
-                            document.querySelectorAll('.toggle-btn').forEach(b => {
-                                b.classList.toggle('active', 
-                                    (isOrtho && b.dataset.projection === 'orthographic') ||
-                                    (!isOrtho && b.dataset.projection === 'perspective')
-                                );
-                            });
-                            document.getElementById('projection-badge').textContent = 
-                                isOrtho ? '正交投影' : '透视投影';
                         }
                         if (data.camera.orthoSize !== undefined) {
                             this.renderer.setOrthoSize(data.camera.orthoSize);
                         }
                         this._matrixDirty = true;
                         this.updateCameraPosition();
+                        this.updateViewBadge();
                     }
                     
                     this.history.push(this.modelMatrix, '从文件导入');
@@ -449,6 +488,85 @@ class App {
             this._animationId = requestAnimationFrame(animate);
         };
         animate();
+    }
+
+    setCompareMode(enabled) {
+        this.compareMode = enabled;
+        if (enabled) {
+            this.updateCompareDisplay();
+        }
+    }
+
+    getCompareData() {
+        const currentStep = this.stepDemo.currentStep;
+        const totalSteps = this.stepDemo.getStepCount();
+        
+        if (totalSteps <= 0 || currentStep < 0) {
+            return null;
+        }
+
+        const prevStep = currentStep - 1;
+        const currMatrix = this.stepDemo.getStepMatrix(currentStep);
+        const prevMatrix = prevStep >= 0 
+            ? this.stepDemo.getStepMatrix(prevStep) 
+            : this.stepDemo.initialMatrix.clone();
+
+        const diffMatrix = currMatrix.clone();
+        for (let i = 0; i < 16; i++) {
+            diffMatrix.elements[i] = currMatrix.elements[i] - prevMatrix.elements[i];
+        }
+
+        const verticesPrev = this.getVerticesForMatrix(prevMatrix);
+        const verticesCurr = this.getVerticesForMatrix(currMatrix);
+        const vertexDiffs = [];
+        const maxCompare = Math.min(5, verticesPrev.length);
+        
+        for (let i = 0; i < maxCompare; i++) {
+            const vPrev = verticesPrev[i];
+            const vCurr = verticesCurr[i];
+            vertexDiffs.push({
+                index: i,
+                prev: vPrev,
+                curr: vCurr,
+                diff: {
+                    x: vCurr.x - vPrev.x,
+                    y: vCurr.y - vPrev.y,
+                    z: vCurr.z - vPrev.z
+                },
+                changed: Math.abs(vCurr.x - vPrev.x) > 0.001 || 
+                         Math.abs(vCurr.y - vPrev.y) > 0.001 || 
+                         Math.abs(vCurr.z - vPrev.z) > 0.001
+            });
+        }
+
+        return {
+            prevMatrix,
+            currMatrix,
+            diffMatrix,
+            vertexDiffs,
+            prevStep: prevStep >= 0 ? prevStep : '初始',
+            currStep: currentStep
+        };
+    }
+
+    getVerticesForMatrix(matrix) {
+        const vertices = [];
+        for (const mesh of this.scene.meshes) {
+            const worldMatrix = matrix.clone().multiply(mesh.matrix);
+            mesh.geometry.computeTransformedVertices(worldMatrix);
+            for (const v of mesh.geometry.transformedVertices) {
+                if (vertices.length >= 5) break;
+                vertices.push(v.clone());
+            }
+            if (vertices.length >= 5) break;
+        }
+        return vertices;
+    }
+
+    updateCompareDisplay() {
+        if (!this.compareMode) return;
+        const data = this.getCompareData();
+        this.ui.updateComparePanel(data);
     }
 
     stopAnimation() {
