@@ -45,6 +45,8 @@ class App {
                 this.modelMatrix = data.matrix.clone();
                 this._matrixDirty = true;
                 this.ui.updateStepUI(data);
+                this.updateMatrixInputs();
+                this.updateVertexDisplay();
             }
         };
 
@@ -318,8 +320,11 @@ class App {
                 angleY: this.cameraAngleY,
                 distance: this.cameraDistance,
                 target: this.cameraTarget.toArray(),
+                panX: this.cameraPanX,
+                panY: this.cameraPanY,
                 fov: MathUtils.radToDeg(this.renderer.camera.fov),
-                orthographic: this.renderer.camera.orthographic
+                orthographic: this.renderer.camera.orthographic,
+                orthoSize: this.renderer.camera.orthoSize
             },
             timestamp: new Date().toISOString()
         };
@@ -353,34 +358,51 @@ class App {
             try {
                 const data = JSON.parse(e.target.result);
                 if (data.matrix && data.matrix.length === 16) {
+                    const prevMatrix = this.modelMatrix.clone();
+                    
                     this.modelMatrix.fromArray(data.matrix);
                     this._matrixDirty = true;
-                    this.history.push(this.modelMatrix, '从文件导入');
                     
                     if (data.camera) {
                         if (data.camera.angleX !== undefined) this.cameraAngleX = data.camera.angleX;
                         if (data.camera.angleY !== undefined) this.cameraAngleY = data.camera.angleY;
-                        if (data.camera.distance !== undefined) this.cameraDistance = data.camera.distance;
+                        if (data.camera.distance !== undefined) {
+                            this.cameraDistance = data.camera.distance;
+                            document.getElementById('distance-slider').value = this.cameraDistance;
+                            document.getElementById('distance-value').textContent = this.cameraDistance.toFixed(1);
+                        }
                         if (data.camera.target) this.cameraTarget.fromArray(data.camera.target);
+                        if (data.camera.panX !== undefined) this.cameraPanX = data.camera.panX;
+                        if (data.camera.panY !== undefined) this.cameraPanY = data.camera.panY;
                         if (data.camera.fov !== undefined) {
-                            this.renderer.setFOV(MathUtils.degToRad(data.camera.fov));
-                            document.getElementById('fov-slider').value = data.camera.fov;
-                            document.getElementById('fov-value').textContent = data.camera.fov + '°';
+                            const fovDeg = data.camera.fov;
+                            this.setFOV(fovDeg);
+                            document.getElementById('fov-slider').value = fovDeg;
+                            document.getElementById('fov-value').textContent = fovDeg + '°';
                         }
                         if (data.camera.orthographic !== undefined) {
-                            this.setProjection(data.camera.orthographic ? 'orthographic' : 'perspective');
+                            const isOrtho = data.camera.orthographic;
+                            this.setProjection(isOrtho ? 'orthographic' : 'perspective');
                             document.querySelectorAll('.toggle-btn').forEach(b => {
                                 b.classList.toggle('active', 
-                                    (data.camera.orthographic && b.dataset.projection === 'orthographic') ||
-                                    (!data.camera.orthographic && b.dataset.projection === 'perspective')
+                                    (isOrtho && b.dataset.projection === 'orthographic') ||
+                                    (!isOrtho && b.dataset.projection === 'perspective')
                                 );
                             });
+                            document.getElementById('projection-badge').textContent = 
+                                isOrtho ? '正交投影' : '透视投影';
                         }
+                        if (data.camera.orthoSize !== undefined) {
+                            this.renderer.setOrthoSize(data.camera.orthoSize);
+                        }
+                        this._matrixDirty = true;
                         this.updateCameraPosition();
                     }
                     
+                    this.history.push(this.modelMatrix, '从文件导入');
+                    
                     this.updateUI();
-                    this.ui.showToast('矩阵导入成功', 'success');
+                    this.ui.showToast('矩阵和相机导入成功', 'success');
                 } else {
                     this.ui.showToast('无效的矩阵数据', 'error');
                 }
@@ -389,6 +411,15 @@ class App {
             }
         };
         reader.readAsText(file);
+    }
+
+    updateMatrixInputs() {
+        this.ui.updateMatrixInputs(this.modelMatrix);
+    }
+
+    updateVertexDisplay() {
+        const vertices = this.getSelectedVertices();
+        this.ui.updateVertexList(vertices);
     }
 
     updateUI() {
